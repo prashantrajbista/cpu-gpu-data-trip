@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CPU and GPU Data Trip</title>
+<meta name="description" content="Interactive 3D explainer of how data travels through a CPU and a GPU, from the whole computer down to one transistor.">
+<meta property="og:title" content="CPU and GPU Data Trip">
+<meta property="og:image" content="https://prashantrajbista.github.io/cpu-gpu-data-trip/screenshot.png">
+<meta name="claude:search" content="An interactive 3D explainer comparing how data travels through a CPU and a GPU. Step through ten stops at your own pace, from system memory through caches, cores and logic gates down to a single transistor, side by side. Grey scale model with a red CPU, a blue GPU and yellow moving data. Also: computer architecture visualization, memory hierarchy, three.js.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
+<style>
+/* Why it looks like this
+   IDEA    a road map for data: one route, ten stops, drawn over a concrete-grey scale model
+   COLOUR  red = CPU, blue = GPU, yellow = data on the move and nothing else; black edging keeps yellow readable on any grey
+   TYPE    Overpass, drawn from US highway signs, because the page is about following a route
+   LAYOUT  model first, route under it, each caption under its own half; on phones the Next button stays in reach
+   MOTION  each stop plays once, then waits for the reader
+   Dials: energy 2, rhythm 1 (one screen, one tool), motion 2 */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#1b1e1f);--ink:light-dark(#16181a,#f1f3f2);--dim:light-dark(#555b5f,#b0b6b8);--line:light-dark(#cdd2d1,#43494b);--soft:light-dark(#eceeed,#2a2e30);
+--cpu:light-dark(#c42b06,#ff8159);--gpu:light-dark(#1c46c9,#98adff);--edge:light-dark(#7b8386,#8d9497);
+--m-board:light-dark(#d8dcda,#4a5052);--m-card:light-dark(#c3c9c7,#3c4143);--m-mem:light-dark(#949b9d,#8c9395);--m-ctrl:light-dark(#232628,#0b0c0d);--m-pipe:light-dark(#6d7477,#b3b9ba);--m-wait:light-dark(#f2f4f3,#62696b);
+--m-cpu:light-dark(#d5340c,#f4602f);--m-gpu:light-dark(#2450d6,#6484ff);--m-data:#ffc400;--m-case:#16181a}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*,::before,::after{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Overpass,"Segoe UI",system-ui,sans-serif;overflow-x:clip;display:grid;grid-template-rows:auto auto minmax(320px,1fr) auto auto auto}
+header,#levels,#trip,#panels,footer{padding-inline:max(2.4vw,16px)}
+button,select,summary{font:inherit;color:inherit;cursor:pointer}
+button{background:none;border:0}
+button:disabled{cursor:not-allowed;opacity:.45}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+header{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:6px 24px;padding-top:14px}
+h1{font-size:clamp(24px,2.6vw,36px);line-height:1.05;letter-spacing:-.02em;font-weight:800;margin:0;text-wrap:balance}
+header p{margin:5px 0 4px;color:var(--dim)}
+.seg{display:flex;align-items:center}
+.seg[hidden]{display:none}
+.seg>span{font-size:15px;color:var(--dim);padding-right:8px}
+.seg button,#levels nav button{flex:none;min-height:44px;padding:2px 12px 0;border-bottom:4px solid transparent}
+.seg button:hover,#levels nav button:hover{background:var(--soft)}
+.seg button:active,#levels nav button:active{background:var(--line)}
+.seg button[aria-pressed=true],#levels nav button[aria-current]{font-weight:800;border-color:var(--ink)}
+#levels{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 28px;align-items:center;border-bottom:1px solid var(--line)}
+#levels nav{position:relative;display:flex;align-items:center;overflow-x:auto}
+#levels nav span{flex:none;font-size:15px;color:var(--dim);padding-right:8px}
+#diff{margin:0;line-height:1.35;max-width:80ch;min-height:2.7em;display:flex;align-items:center}
+#stage{position:relative;overflow:hidden}
+#stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab}
+#stage canvas:active{cursor:grabbing}
+#msg{position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:24px;max-width:60ch;margin:auto}
+#msg[hidden],#tip[hidden]{display:none}
+#labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.lb{position:absolute;left:0;top:0;padding:3px 8px 1px;background:var(--bg);border:1px solid var(--edge);font-size:14px;line-height:1.2;text-align:center;white-space:nowrap;visibility:hidden}
+.lb::after{content:"";position:absolute;left:50%;top:100%;height:12px;border-left:1px solid var(--edge)}
+.lb b{display:block;font-weight:800}
+.lb span{display:block;font-size:13px;color:var(--dim)}
+button.lb{pointer-events:auto}
+button.lb:hover,button.lb:focus-visible{background:var(--ink);color:var(--bg)}
+button.lb:hover span,button.lb:focus-visible span{color:inherit}
+.lb.sign{font-size:20px;padding:5px 12px 2px;color:#fff;border:0}
+.lb.sign::after{display:none}
+.lb.sign.cpu{background:#c42b06}
+.lb.sign.gpu{background:#1c46c9}
+.lb.tag{background:var(--m-data);color:var(--m-case);border-color:var(--m-case)}
+.lb.tag::after{border-color:var(--m-case)}
+#tip{position:fixed;left:0;top:0;width:min(280px,calc(100vw - 24px));padding:10px 12px 8px;background:var(--ink);color:var(--bg);font-size:15px;line-height:1.35;pointer-events:none;z-index:9}
+#tip b{display:block}
+#key{position:absolute;left:max(2.4vw,16px);bottom:8px;display:flex;flex-wrap:wrap;gap:2px 16px;margin:0;padding:3px 0;font-size:14px;pointer-events:none;background:var(--bg);box-shadow:0 0 0 6px var(--bg)} /* solid, so it stays readable over a zoomed model */
+#key i{display:inline-block;width:13px;height:13px;margin-right:6px;vertical-align:-1px;background:var(--c);border:1px solid var(--dim)}
+#key i.two{background:linear-gradient(90deg,var(--m-cpu) 50%,var(--m-gpu) 50%)}
+#work{position:absolute;top:0;left:max(2.4vw,16px);background:var(--bg);z-index:2}
+#zoom{position:absolute;right:max(2.4vw,16px);bottom:8px;display:flex;background:var(--bg);border:1px solid var(--edge)}
+#zoom button{width:44px;height:44px;font-size:24px;line-height:1}
+#zoom button:hover:enabled{background:var(--soft)}
+#zoom button+button{border-left:1px solid var(--edge)}
+#trip{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 24px;align-items:center;border-top:1px solid var(--line);padding-block:8px 6px}
+#play{display:flex;gap:6px}
+#play button{min-height:46px;padding:3px 14px 0;border:1px solid var(--edge)}
+#play button:hover:enabled{background:var(--soft)}
+#play button:active:enabled{background:var(--line)}
+#play #next{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:800;min-width:204px}
+#play #next:hover{background:color-mix(in srgb,var(--ink) 82%,var(--bg))}
+#play #pp{min-width:82px}
+#stops{position:relative;list-style:none;display:flex;margin:0;padding:0;overflow-x:auto}
+#stops li{flex:1 0 66px;position:relative}
+#stops li::before,#stops li::after{content:"";position:absolute;left:50%;top:14px;height:5px;width:100%;background:var(--line)}
+#stops li::after{width:calc(var(--p,0)*100%);background:var(--ink)}
+#stops li:last-child::before,#stops li:last-child::after{display:none}
+#stops button{position:relative;z-index:1;width:100%;min-height:62px;padding:29px 2px 0;font-size:14px;line-height:1.1;display:grid;align-content:start;justify-items:center;text-align:center}
+#stops button:hover{text-decoration:underline}
+#stops button::before{content:"";position:absolute;left:50%;top:8px;width:17px;height:17px;margin-left:-8.5px;border-radius:50%;border:4px solid var(--edge);background:var(--bg)}
+#stops .done button::before{border-color:var(--ink)}
+#stops [aria-current]{font-weight:800}
+#stops [aria-current]::before{border-color:var(--ink);background:var(--m-data);outline:2px solid var(--bg)}
+#stops .skip button{color:var(--dim);text-decoration:line-through}
+#found{font-size:15px;color:var(--dim);display:grid;gap:1px}
+#found select{min-height:44px;min-width:222px;font-size:16px;padding:3px 8px 0;color:var(--ink);background:var(--bg);border:1px solid var(--edge)}
+#panels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 clamp(20px,4vw,64px);border-top:1px solid var(--line)}
+#panels.one{grid-template-columns:minmax(0,1fr)}
+article{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 28px;padding-block:12px 8px;align-content:start;min-height:142px}
+article[hidden]{display:none}
+h2{font-size:20px;line-height:1.15;margin:0 0 4px;font-weight:800}
+#p-cpu h2 b{color:var(--cpu)}
+#p-gpu h2 b{color:var(--gpu)}
+article p{margin:0;max-width:64ch}
+.term{padding:0;display:inline;text-decoration:underline dotted;text-underline-offset:3px}
+.term:hover{background:var(--soft);text-decoration-style:solid}
+dl{display:grid;grid-template-columns:auto auto;gap:2px 12px;margin:0;align-content:start;font-size:15px}
+dt{color:var(--dim);white-space:nowrap}
+.keep{white-space:nowrap}
+dd{margin:0;text-align:right;font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums;min-width:5.6em}
+footer{display:flex;flex-wrap:wrap;gap:0 28px;font-size:15px;padding-bottom:10px}
+footer details[open]{flex-basis:100%}
+summary{min-height:32px;padding-top:5px;color:var(--dim)}
+summary:hover{color:var(--ink)}
+footer p,footer ul{max-width:90ch;margin:4px 0 8px}
+footer ul{padding-left:20px}
+footer a{color:inherit}
+@media(max-width:1380px){ /* keeps all ten stops beside the buttons on laptops */
+#trip{column-gap:16px}
+#stops li{flex-basis:56px}
+#stops button{font-size:13px;padding-inline:0}}
+@media(max-width:1240px){
+#trip{grid-template-columns:auto auto;justify-content:space-between}
+#stops{grid-column:1/-1;order:3}
+#levels{grid-template-columns:minmax(0,1fr)}
+article{grid-template-columns:minmax(0,1fr)}
+dl{gap:0 18px;justify-content:start;margin-top:4px}
+dd{text-align:left}}
+@media(max-width:600px){
+body{display:flex;flex-direction:column;height:auto;min-height:100%}
+header{order:1}
+#levels{display:contents}
+#levels nav{order:2;flex:none;margin-inline:16px}
+#stage{order:3;flex:none;height:56svh;min-height:340px;border-block:1px solid var(--line)}
+#diff{order:4;padding:8px 16px;font-weight:600}
+#panels{order:4;grid-template-columns:minmax(0,1fr)}
+#trip{display:contents}
+#stops{order:5;margin:6px 16px;flex:none}
+#found{order:6;margin:6px 16px}
+footer{order:7}
+#play{order:8;position:sticky;bottom:0;padding:8px 16px;background:var(--bg);border-top:1px solid var(--line);z-index:5}
+#play #next{flex:1;min-width:0}
+article{min-height:0}
+article+article{border-top:1px solid var(--line)}
+#levels nav button{padding-inline:10px}
+#diff{min-height:0}
+#key{gap:0 10px;right:120px}
+.lb{font-size:13px;padding-inline:5px}
+.lb.sign{font-size:16px;padding:4px 8px 1px}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
+</head>
+<body>
+<header>
+<div><h1>How data travels through a CPU and a GPU</h1><p>The job: add up a list of 16 million numbers, which fills 64 MB of memory.</p></div>
+<div class="seg" id="view" role="group" aria-label="Which side to show"><span>Show</span><button data-v="both" aria-pressed="true">Both</button><button data-v="cpu" aria-pressed="false">CPU</button><button data-v="gpu" aria-pressed="false">GPU</button></div>
+</header>
+<section id="levels" aria-label="Zoom level"><nav aria-label="Levels, from the whole computer down to one transistor"></nav><p id="diff"></p></section>
+<main id="stage">
+<div id="msg">Loading the 3D model</div>
+<div id="labels"></div>
+<p id="key"></p>
+<div class="seg" id="work" role="group" aria-label="Kind of program" hidden><span>Program</span><button data-v="0" aria-pressed="true">Same steps for every number</button><button data-v="1" aria-pressed="false">Many if-statements</button></div>
+<div id="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out" disabled>−</button></div>
+</main>
+<section id="trip" aria-label="Trip controls">
+<div id="play"><button id="prev">Back</button><button id="next">Next</button><button id="pp">Pause</button></div>
+<ol id="stops"></ol>
+<label id="found">Where the numbers are found<select id="hit"><option value="0">L1 cache, closest</option><option value="1">L2 cache</option><option value="2">L3 cache, CPU only</option><option value="3" selected>Main memory, farthest</option></select></label>
+</section>
+<section id="panels" aria-label="What is happening">
+<article id="p-cpu"><div aria-live="polite"><h2><b>CPU</b> <span></span></h2><p></p></div><dl><dt>Copy needed first</dt><dd></dd><dt>Time to fetch</dt><dd></dd><dt>If 1 ns lasted 1 s</dt><dd></dd><dt>Fetched at once</dt><dd></dd></dl></article>
+<article id="p-gpu"><div aria-live="polite"><h2><b>GPU</b> <span></span></h2><p></p></div><dl><dt>Copy needed first</dt><dd></dd><dt>Time to fetch</dt><dd></dd><dt>If 1 ns lasted 1 s</dt><dd></dd><dt>Fetched at once</dt><dd></dd></dl></article>
+</section>
+<footer>
+<details><summary>Controls</summary><ul><li>Next and Back, or the right and left arrow keys, move between stops.</li><li>The up and down arrow keys change level.</li><li>Space pauses or replays the current stop.</li><li>Drag the model to turn it. Scroll over it, or press + and −, to zoom. Press 0 to reset the zoom.</li><li>Hover over or tap a part, a label or an underlined word to see what it means.</li></ul></details>
+<details><summary>Where the numbers come from</summary>
+<p>The figures describe one typical pairing: an eight-core Zen 4 desktop CPU with dual-channel DDR5-5600, and an RTX 4090 on PCIe 4.0 x16. Bandwidths are peak figures. GPU fetch times are rounded estimates, because we found no published figures for this card.</p>
+<p>Layouts are simplified and do not copy real chips. Link widths on the Computer level are in true proportion to bandwidth. Work blocks on the Timeline level are drawn wider than scale. Integrated GPUs and Apple Silicon share one memory with the CPU and skip the copy.</p>
+<p>Background: <a href="https://chipsandcheese.com/p/amds-zen-4-part-2-memory-subsystem-and-conclusion">Zen 4 memory measurements</a>, <a href="https://chipsandcheese.com/p/microbenchmarking-nvidias-rtx-4090">RTX 4090 measurements</a>, <a href="https://images.nvidia.com/aem-dam/Solutions/geforce/ada/nvidia-ada-gpu-architecture.pdf">Nvidia Ada architecture paper</a>.</p></details>
+</footer>
+<div id="tip" role="status" hidden></div>
+
+<script type="module">
+const $=(q,r=document)=>r.querySelector(q), $$=(q,r=document)=>[...r.querySelectorAll(q)];
+const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x)), smooth=x=>{x=clamp(x);return x*x*(3-2*x)};
+const SIDES=['cpu','gpu'];
+
+/* ---------- the story ---------- */
+const LEVELS=[
+['Computer','The CPU uses the computer’s main memory. The GPU has its own memory on the graphics card, and a much slower link joins the two.'],
+['Chip','The CPU chip has 8 large cores. The GPU chip has 128 small blocks.'],
+['Core','A CPU core spends most of its area choosing what to run next. A GPU block spends most of its area on registers and arithmetic.'],
+['Timeline','Time runs from left to right. Compare how long each side waits, and what it gets done meanwhile.'],
+['Logic','Both chips add numbers with the same circuit. The GPU has more copies of it.'],
+['Transistor','Both chips are made of the same kind of switch. They differ in how many there are and how they are arranged.']];
+const STOPS=[['Copy',0,6],['Ask',2,5],['Check caches',1,5],['Memory replies',0,5.5],['Bring it in',1,5],['Load registers',2,5],['Wait and work',3,9],['Add',4,7],['Switch',5,8],['Store',0,7]]; // name, level, seconds
+const LEVEL_STOP=[0,2,1,6,7,8];
+const PARTS=[['data','Moving data'],['two','Arithmetic'],['mem','Memory'],['ctrl','Control']];  // colour key, by level
+const KEYS=[PARTS,PARTS,PARTS,[['ctrl','Sends a request'],['wait','Waits'],['two','Does arithmetic']],[['data','1'],['pipe','0'],['two','Logic gate']],[['data','Electric charge, or gate switched on'],['ctrl','Gate switched off']]];
+const TOTAL={cpu:[1,3,10,80],gpu:[30,130,300,300]};               // ns for one fetch, by where it is found
+const TERMS={
+'PCIe':'The connection between the motherboard and plug-in cards.',
+'VRAM':'Memory soldered onto the graphics card, next to the GPU.',
+'system RAM':'The computer’s main memory, shared by every program.',
+'L1 cache':'The smallest and closest cache. A cache keeps copies of recently used data so they can be fetched again quickly.',
+'L2 cache':'A larger cache, a little further away than L1.',
+'load unit':'The part that sends memory requests and tracks the answers.',
+'registers':'Tiny storage inside the core. Arithmetic units read their inputs from here.',
+'lanes':'A lane is one small arithmetic unit in a GPU. Lanes work in groups of 32.',
+'clock':'The beat every part of a chip works to. At 5 GHz there are 5 billion ticks a second.',
+'ns':'A nanosecond, one billionth of a second.'};
+
+// One side of one stop. h: found in L1, L2, L3, memory. br: program full of if-statements.
+// Returns text, route names, clock at the end (ns) and bytes carried.
+function leg(i,s,h,br){
+  const C=s==='cpu',T=TOTAL[s][h],skip=p=>({idle:true,head:'skips this stop',text:p});
+  switch(i){
+  case 0:return C?{head:'already has the numbers',text:'The CPU works straight from system RAM, and the list is already there.',route:['ram'],tag:'Already here',t:0}
+    :{head:'needs a copy first',text:'The list starts in system RAM. It has to cross the PCIe link to VRAM, the card’s own memory. That takes about 2 ms. If 1 ns lasted a second, the copy would take 23 days.',route:['ram','ram2','ram3','host','slot1','slot2','die','vramUp','vram'],n:8,tag:'64 MB, in pieces',t:0};
+  case 1:return C?{req:1,head:'asks for one number',route:h?['ooo','lsu','l1','l2']:['ooo','lsu','l1'],tag:'Request: 1 number',t:h?3:1,
+      text:'The load unit looks in the L1 cache, a small memory right beside it. '+(h===0?'The number is there, about 1 ns away.':h===1?'It is not there, but the core’s larger L2 cache has it, about 3 ns away.':'It is not there, and not in the core’s larger L2 cache either.')}
+    :{req:1,head:'asks for 32 numbers',route:h?['sched','lanes','lsu','l1','out']:['sched','lanes','lsu','l1'],tag:'Request: 32 numbers',t:30,
+      text:'One instruction fetches for a group of 32 lanes. The numbers sit side by side in memory, so the load unit sends one request for all of them. '+(h===0?'The L1 cache has them, about 30 ns away.':'They are not in the L1 cache, so the request leaves the block.')};
+  case 2:if(C)return h<2?skip('The number was already found inside the core.')
+      :{req:1,head:h===2?'finds it in L3':'does not find it in L3',route:h===2?['core','l3']:['core','l3','mc'],tag:'Request: 1 number',t:h===2?6:10,
+        text:h===2?'All eight cores share this cache. Fetching from it takes about 10 ns.':'All eight cores share this cache, and the number is not in it. After about 10 ns the request leaves the chip for RAM.'};
+    return h<1?skip('The numbers were already found in the block’s own L1 cache.')
+      :{req:1,head:h===1?'finds them in L2':'does not find them in L2',route:h===1?['sm','l2']:['sm','l2','mc'],tag:'Request: 32 numbers',t:h===1?70:130,
+        text:h===1?'All 128 blocks share this cache. Fetching from it takes about 130 ns, longer than the CPU needs to reach its RAM.':(h===2?'This GPU has no L3 cache. ':'')+'All 128 blocks share the L2 cache, and the numbers are not in it. After about 130 ns the request leaves the chip for VRAM.'};
+  case 3:if(C)return h<3?skip('A cache had the number, so RAM was not needed.')
+      :{head:'gets 16 numbers from RAM',route:['ram','ram2','ram3','cpuIn','cpu'],tag:'16 numbers',t:70,b:64,
+        text:'RAM sends the number along with its 15 neighbours, because programs usually need those next. The whole fetch takes about 80 ns, or 400 ticks of the CPU clock.'};
+    return h<2?skip('A cache had the numbers, so VRAM was not needed.')
+      :{head:'gets 32 numbers from VRAM',route:['vram','vramIn','die'],fan:1,tag:'32 numbers per chip',t:270,b:128,
+        text:'VRAM takes about 300 ns, nearly four times as long as system RAM. But its twelve chips can all send at once, and together they deliver 1,000 GB/s. System RAM delivers 90 GB/s.'};
+  case 4:if(C)return h<2?skip('The number never left the core.')
+      :{head:'keeps a copy on the way in',route:h===2?['l3','core']:['mc','l3','core'],tag:'16 numbers',t:T,b:64,text:'The numbers move into the core’s own caches. Fetching them again will take about 1 ns instead of '+T+'.'};
+    return h<1?skip('The numbers never left the block.')
+      :{head:'delivers to one block',route:h===1?['l2','sm']:['mc','l2','sm'],tag:'32 numbers',t:T,b:128,text:'The numbers cross the chip to the block that asked. The L2 cache keeps a copy for the other 127 blocks.'};
+  case 5:return C?{head:'puts the number in a register',route:h?['l2','l1','reg0','reg','alu']:['l1','reg0','reg','alu'],tag:'16 numbers, 1 in use',t:T,b:64,text:'Arithmetic units read their inputs from registers. The 15 neighbours wait in the L1 cache, so the next few additions start quickly.'}
+    :{head:'gives each lane its own number',route:h?['out','l1','reg','lanes']:['l1','reg','lanes'],tag:'32 numbers',t:T,b:128,text:'All 32 lanes start adding together. A block has 256 KB of registers, twice the size of its L1 cache, so many other groups can keep their numbers loaded too.'};
+  case 6:return C?{exec:1,head:br?'guesses at each if-statement':'does other work while it waits',t:T,b:64,text:br?'The core guesses which way each one will go and carries on. A wrong guess costs about 3 ns of discarded work, shown as flat grey blocks.':'The core runs later instructions that do not need the missing number, and requests the next numbers early.'}
+    :{exec:1,head:br?'runs both sides of each if-statement':'switches to another group',t:T,b:128,text:br?'All 32 lanes follow the same instruction. When half of them need the other side, the two halves take turns, and the work takes twice as long.':'Each row is a group of 32 lanes. While one group waits about '+T+' ns for its numbers, the block works on the others.'};
+  case 7:return C?{logic:1,head:'adds one pair of bits',t:T,b:64,text:'A chain of 32 of these circuits adds two 32-bit whole numbers. Real chips use faster versions for the carry. Click A, B or Carry in to change a bit.'}
+    :{logic:1,head:'uses the same circuit',t:T,b:128,text:'The gates match the CPU’s. One GPU block can do 128 decimal additions per tick of its clock. One CPU core can do about 16.'};
+  case 8:return C?{sw:1,head:'runs at about 5 GHz',t:T,b:64,text:'Voltage on the gate lets current through, which stands for a 1. Each logic gate is made of a few of these. An eight-core Zen 4 chiplet has about 6.5 billion.'}
+    :{sw:1,head:'runs at about 2.5 GHz',t:T,b:128,text:'The GPU runs at about half the clock speed. Each switch then uses less power, so more of them can work at the same time. An RTX 4090 chip has about 76 billion.'};
+  default:return C?{bars:1,head:'stores the result later',route:['cpu','cpuIn','ram3','ram2','ram'],tag:'16 numbers, later',t:T,b:64,text:'The result stays in the L1 cache and goes to RAM when the cache needs the room. Reading the whole list once took about 0.7 ms.'}
+    :{bars:1,head:'keeps the result on the card',route:['die','vramIn','vram'],fan:1,tag:'32 numbers per chip',t:T,b:128,text:'Reading the whole list took about 0.06 ms, plus the 2 ms copy. For a single pass the CPU finishes first. From the fourth pass over the same list, the GPU is ahead.'};
+  }
+}
+const add=(a,b,c)=>{const x=a^b;return{A:a,B:b,C:c,X:x,G:a&b,S:x^c,H:x&c,O:(a&b)|(x&c)}};
+// self-check: clocks never run backwards and end on the total; the adder adds; "fourth pass" and "23 days" hold
+for(const s of SIDES)for(let h=0;h<4;h++){let t=0;for(let i=0;i<10;i++){const l=leg(i,s,h,0);if(l.idle)continue;console.assert(l.t>=t,'clock runs backwards',s,h,i);t=l.t}console.assert(t===TOTAL[s][h],'clock total',s,h)}
+for(let k=0;k<8;k++){const r=add(k&1,k>>1&1,k>>2);console.assert(r.S+2*r.O===(k&1)+(k>>1&1)+(k>>2),'adder',k)}
+{const c=64/90,g=64/1000;console.assert(3*c<2+3*g&&4*c>2+4*g,'break-even pass');console.assert(Math.round(2e6/86400)===23,'copy in days')}
+
+/* ---------- state and page controls ---------- */
+const calm=matchMedia('(prefers-reduced-motion: reduce)');
+const S={i:0,p:calm.matches?1:0,play:!calm.matches,h:3,br:0,view:'both',bits:[1,1,0]};
+let legs={}, engine=null;
+const skipped=i=>SIDES.every(s=>leg(i,s,S.h,S.br).idle);
+const neighbour=d=>{let i=S.i+d;while(i>0&&i<9&&skipped(i))i+=d;return i};
+const tip=$('#tip');
+
+$('#levels nav').innerHTML='<span>Level</span>'+LEVELS.map((l,i)=>`<button data-l="${i}">${l[0]}</button>`).join('');
+$('#stops').innerHTML=STOPS.map((s,i)=>`<li><button data-i="${i}">${s[0]}</button></li>`).join('');
+
+// Plain text, with the first use of each listed term turned into a button that explains it.
+const TERM_RE=new RegExp(`\\b(${Object.keys(TERMS).join('|')})\\b`,'g');
+// Numbers stay on the same line as their units, and a term keeps the punctuation after it.
+function explain(p,text){const seen=new Set(),bits=text.replace(/(\d) (ns|ms|MB|KB|GB\/s|GHz|billion|days)\b/g,'$1 $2').split(TERM_RE);
+  p.replaceChildren(...bits.map((w,i)=>{
+    if(!TERMS[w]||seen.has(w))return w;seen.add(w);
+    const b=document.createElement('button'),k=document.createElement('span'),num=bits[i-1]?.match(/\d+ $/)?.[0]||'',end=bits[i+1]?.match(/^[.,;:]/)?.[0]||'';
+    b.className='term';b.textContent=w;hint(b,[w,TERMS[w]]);k.className='keep';k.append(num,b,end);
+    return{k,num,end}}).flatMap((x,i,all)=>{
+      if(x.k)return x.k;const cut=all[i-1]?.end?.length||0,tail=all[i+1]?.num?.length||0;return x.slice(cut,x.length-tail)}))}
+function hint(el,i){el.onclick=el.onfocus=el.onmouseenter=()=>showTip(i,el.getBoundingClientRect());el.onblur=el.onmouseleave=()=>tip.hidden=true}
+function showTip(i,r){if(!i){tip.hidden=true;return}
+  const b=document.createElement('b');b.textContent=i[0];tip.replaceChildren(b,i[1]);tip.hidden=false;
+  const w=tip.offsetWidth,h=tip.offsetHeight,up=r.top-h-12;
+  tip.style.transform=`translate(${clamp((r.left+r.right)/2-w/2,8,Math.max(8,innerWidth-w-8))}px,${up>6?up:Math.min(r.bottom+14,innerHeight-h-6)}px)`}
+
+function paint(){
+  for(const s of SIDES)legs[s]=leg(S.i,s,S.h,S.br);
+  const L=STOPS[S.i][1];
+  $$('#levels nav button').forEach((b,i)=>i===L?b.setAttribute('aria-current','true'):b.removeAttribute('aria-current'));
+  $('#diff').textContent=LEVELS[L][1];
+  $('#key').innerHTML=KEYS[L].map(([c,n])=>`<span><i ${c==='two'?'class="two"':`style="--c:var(--m-${c})"`}></i>${n}</span>`).join('');
+  $$('#stops li').forEach((li,i)=>{li.classList.toggle('done',i<S.i);li.classList.toggle('skip',skipped(i));
+    const b=li.firstElementChild;i===S.i?b.setAttribute('aria-current','step'):b.removeAttribute('aria-current')});
+  for(const s of SIDES){const a=$('#p-'+s),l=legs[s],p=$('p',a);a.hidden=S.view!=='both'&&S.view!==s;
+    if(p.dataset.t!==l.text){p.dataset.t=l.text;$('h2 span',a).textContent=l.head;explain(p,l.text)}}
+  $('#panels').classList.toggle('one',S.view!=='both');
+  $('#work').hidden=L!==3;
+  for(const [id,v] of [['view',S.view],['work',S.br]])$$(`#${id} button`).forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===String(v)));
+  $('#hit').value=S.h;
+  $('#prev').disabled=S.i===0;
+  $('#next').textContent=S.i===9?'Start again':'Next: '+STOPS[neighbour(1)][0];
+  $('#pp').textContent=S.play?'Pause':S.p>=1?'Replay':'Play';
+  meters();
+}
+function before(s){for(let i=S.i-1;i>=0;i--){const l=leg(i,s,S.h,S.br);if(!l.idle)return l}return{t:0}}
+const slow=n=>n<60?n+' s':Math.floor(n/60)+' min'+(n%60?' '+n%60+' s':'');
+const put=(el,t)=>{if(el.textContent!==t)el.textContent=t};
+function meters(){
+  $$('#stops li').forEach((li,i)=>li.style.setProperty('--p',i<S.i?1:i===S.i?S.p:0));
+  for(const s of SIDES){const l=legs[s],b=before(s),q=l.idle?0:clamp(S.p/.9),d=$$(`#p-${s} dd`);
+    const t=Math.round(b.t+((l.idle?b.t:l.t)-b.t)*q),n=(l.b&&q>0?l.b:b.b||0)/4;
+    put(d[0],s==='cpu'?'None':(S.i?2:2*q).toFixed(1)+' ms');
+    put(d[1],t?t+' ns':'Not yet');put(d[2],t?slow(t):'Not yet');put(d[3],n?n+' numbers':'Not yet')}
+}
+function start(){S.p=calm.matches?1:0;S.play=!calm.matches}
+function go(i){S.i=clamp(i,0,9);start();tip.hidden=true;paint();engine?.level(STOPS[S.i][1]);
+  for(const [box,el] of [[$('#stops'),$('#stops').children[S.i]],[$('#levels nav'),$('#levels [aria-current]')]])
+    box.scrollTo({left:el.offsetLeft-box.clientWidth/2+el.clientWidth/2,behavior:calm.matches?'auto':'smooth'})}
+const next=()=>go(S.i===9?0:neighbour(1)), back=()=>S.i&&go(neighbour(-1));
+const goLevel=l=>{if(l>=0&&l<6)go(LEVEL_STOP[l])};
+function toggle(){if(S.p>=1){S.p=0;S.play=true}else S.play=!S.play;paint()}
+
+$('#levels nav').onclick=e=>{const b=e.target.closest('button');if(b)goLevel(+b.dataset.l)};
+$('#stops').onclick=e=>{const b=e.target.closest('button');if(b)go(+b.dataset.i)};
+$('#prev').onclick=back;$('#next').onclick=next;$('#pp').onclick=toggle;
+$('#view').onclick=e=>{const b=e.target.closest('button');if(b){S.view=b.dataset.v;paint();engine?.zoom(0)}};
+$('#hit').onchange=e=>{S.h=+e.target.value;engine?.rebuild();go(1)};
+$('#work').onclick=e=>{const b=e.target.closest('button');if(b){S.br=+b.dataset.v;engine?.rebuild();start();paint()}};
+$('#zin').onclick=()=>engine?.zoom(1.5);$('#zout').onclick=()=>engine?.zoom(1/1.5);
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('.term,.lb'))tip.hidden=true});
+addEventListener('keydown',e=>{
+  if(e.metaKey||e.ctrlKey||e.altKey||e.target.closest('select'))return;
+  const L=STOPS[S.i][1],f={ArrowRight:next,ArrowLeft:back,ArrowDown:()=>goLevel(L+1),ArrowUp:()=>goLevel(L-1),
+    '+':()=>engine?.zoom(1.5),'=':()=>engine?.zoom(1.5),'-':()=>engine?.zoom(1/1.5),'0':()=>engine?.zoom(0),Escape:()=>tip.hidden=true}[e.key];
+  if(f){e.preventDefault();f()}
+  else if(e.key===' '&&!e.target.closest('button,summary,a')){e.preventDefault();toggle()}});
+paint();
+
+/* ---------- the model ---------- */
+try{
+const THREE=await import('three');
+const {OrbitControls}=await import('three/addons/controls/OrbitControls.js');
+const stage=$('#stage'),labelBox=$('#labels');
+const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled=true;
+renderer.domElement.setAttribute('role','img');
+renderer.domElement.setAttribute('aria-label','3D model comparing a CPU and a GPU. The captions below describe each stop.');
+stage.prepend(renderer.domElement);
+const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(30,1,1,400);
+const controls=new OrbitControls(camera,renderer.domElement);
+controls.enableZoom=false;controls.enablePan=false;controls.enableDamping=true;controls.minPolarAngle=.15;controls.maxPolarAngle=1.35;
+renderer.domElement.style.touchAction='pan-y';
+const hemi=new THREE.HemisphereLight(0xffffff,0xd6d8d6,2.2),sun=new THREE.DirectionalLight(0xffffff,1.7);
+sun.position.set(-9,20,9);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.radius=4;sun.shadow.normalBias=.04;
+Object.assign(sun.shadow.camera,{left:-15,right:15,top:15,bottom:-15,near:1,far:50});
+scene.add(hemi,sun);
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(120,120).rotateX(-Math.PI/2),new THREE.ShadowMaterial({opacity:.16}));
+floor.position.y=-.52;floor.receiveShadow=true;scene.add(floor);
+
+const V=(x,y,z)=>new THREE.Vector3(x,y,z), UNIT=new THREE.BoxGeometry(1,1,1), BALL=new THREE.SphereGeometry(1,20,14), ROD=new THREE.CylinderGeometry(1,1,1,20);
+const M=new THREE.Matrix4(),Q=new THREE.Quaternion(),Q0=new THREE.Quaternion(),P=V(0,0,0),K=V(1,1,1),XAX=V(1,0,0);
+const rnd=(s=>()=>(s=s*16807%2147483647)/2147483647)(7);
+const mats=new Map();
+const probe=document.createElement('i');probe.hidden=true;document.body.append(probe);
+const css=v=>{probe.style.color=`var(${v})`;return getComputedStyle(probe).color};
+function tint(m){const {tok,s}=m.userData,v='--m-'+(tok==='side'?s:tok);m.color.setStyle(css(v));m.emissive.copy(m.color).multiplyScalar(tok==='data'?.08:0)}
+const repaint=()=>mats.forEach(tint);
+new MutationObserver(repaint).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',repaint);
+
+// One side (cpu or gpu) of one level
+class Side{
+  constructor(l,s){Object.assign(this,{l,s,g:new THREE.Group(),at:{},labels:[],focus:V(0,0,0),tick:null,fan:null});
+    const n=s==='cpu'?16:32;this.cubes=n;
+    this.packet=this.inst(UNIT,n*12,'data');this.tray=this.inst(UNIT,12,'case');this.route=this.inst(UNIT,120,'data');this.edging=this.inst(UNIT,120,'case');this.req=new THREE.Mesh(BALL,this.m('data'));this.req.castShadow=true;
+    this.g.add(this.req);this.tag=this.label('','',0,0,0,{prio:9,cls:'tag'})}
+  m(tok){const k=this.l+this.s+tok;if(!mats.has(k)){const m=new THREE.MeshLambertMaterial({transparent:true});m.userData={tok,s:this.s,l:this.l};tint(m);mats.set(k,m)}return mats.get(k)}
+  inst(geo,n,tok){const i=new THREE.InstancedMesh(geo,this.m(tok),n);i.frustumCulled=false;i.castShadow=true;i.receiveShadow=true;i.count=0;this.g.add(i);return i}
+  box(x,z,w,d,h,tok,y=0,info){const b=new THREE.Mesh(UNIT,this.m(tok));b.scale.set(w,h,d);b.position.set(x,y+h/2,z);b.castShadow=b.receiveShadow=true;b.userData.info=info;this.g.add(b);return b}
+  grid(x,z,w,d,y,nx,nz,h,tok,{rough=0,fill=.7,info}={}){const g=this.inst(UNIT,nx*nz,tok);g.count=nx*nz;g.userData.info=info;let k=0;
+    for(let a=0;a<nx;a++)for(let b=0;b<nz;b++){const hh=h*(rough?.3+rnd()*rough:1),f=rough?.45+rnd()*.5:fill;
+      M.compose(P.set(x-w/2+(a+.5)*w/nx,y+hh/2,z-d/2+(b+.5)*d/nz),Q0,K.set(w/nx*f,hh,d/nz*(rough?.8:fill)));g.setMatrixAt(k++,M)}
+    g.computeBoundingSphere();return g}
+  label(name,sub,x,y,z,o={}){const el=document.createElement(o.info||o.click?'button':'div');el.className='lb '+(o.cls||'');const b=document.createElement('b'),c=document.createElement('span');el.append(b,c);
+    const L={el,pos:V(x,y,z),prio:o.prio??3,when:o.when,w:0,h:0,set(n,t=''){if(b.textContent!==n||c.textContent!==t){b.textContent=n;c.textContent=t;c.hidden=!t;L.w=0}}};
+    L.set(name,sub);if(o.click)el.onclick=o.click;else if(o.info)hint(el,o.info);
+    labelBox.append(el);this.labels.push(L);return L}
+  // a named block: slab, surface texture, label and explanation
+  part(name,sub,job,x,z,w,d,h,tok,o={}){const info=[name,job];this.box(x,z,w,d,h,tok,o.y||0,info);
+    if(o.cells)this.grid(x,z,w*.94,d*.9,(o.y||0)+h,...o.cells,o.rough?.22:.07,tok,{rough:o.rough?.9:0,info});
+    if(o.label!==false)this.label(name,sub,o.lx??x,(o.y||0)+h+.3,o.lz??z,{info,prio:o.prio})}
+  pipe(x1,z1,x2,z2,w,y=.02,info){return this.box((x1+x2)/2,(z1+z2)/2,Math.abs(x2-x1)||w,Math.abs(z2-z1)||w,.07,'pipe',y,info)}
+  frame(x,z,w,d,y){for(const a of[-1,1]){this.box(x+a*w/2,z,.08,d+.08,.1,'case',y);this.box(x,z+a*d/2,w+.08,.08,.1,'case',y)}}
+  points(o){for(const k in o)this.at[k]=V(...o[k])}
+}
+const info=(n,t)=>[n,t];
+
+const BUILD=[
+// System
+(S)=>{ if(S.s==='cpu'){
+  S.box(0,0,11,8,.25,'board',-.25,info('Motherboard','Carries signals between the CPU, its memory and everything else.'));
+  S.box(-2.7,0,3.6,3.6,.14,'ctrl');S.box(-2.7,0,3.1,3.1,.14,'mem',.14);
+  S.part('CPU chip','8 large cores','Runs the operating system and any program. Reaches system RAM directly.',-2.7,0,1.5,1.3,.22,'side',{y:.28,lz:-.1});
+  const r=info('System RAM','Large and replaceable, a few centimetres from the CPU. About 80 ns for a round trip.');
+  [2.4,3.1,3.8,4.5].forEach(x=>{S.box(x,0,.3,6.6,.15,'ctrl');S.box(x,0,.09,6.2,1.15,'mem',.1,r);const g=S.grid(x+.07,0,.1,6,.35,1,8,.6,'ctrl',{fill:.8,info:r})});
+  S.label('System RAM','32 GB, about 80 ns',3.4,1.9,-2.4,{info:r});
+  const p=info('Memory channels','Two DDR5 channels, about 90 GB/s in total. Width is drawn in proportion to the other links.');S.pipe(-.9,0,2.2,0,.2,.02,p);S.label('Memory link','90 GB/s',.6,.3,.5,{info:p});
+  S.box(-2.8,3.15,3.6,.95,.1,'card',0,info('SSD','Long-term storage. Data is loaded from here into RAM before either chip can use it.'));S.grid(-2.8,3.15,3.2,.8,.1,4,1,.1,'ctrl',{fill:.75});
+  S.grid(-4.9,0,.5,6,0,1,9,.3,'mem',{fill:.75});S.grid(-2.7,-2.7,4,.5,0,9,1,.3,'mem',{fill:.75});S.box(.6,-3.1,1.3,1.1,.16,'ctrl');
+  S.points({ram:[3.1,1.55,0],ram2:[1.9,1.55,0],ram3:[1.9,.35,0],cpuIn:[-.9,.35,0],cpu:[-2.7,.8,0]});S.focus=V(-2.7,0,0);
+  const on=()=>legs.cpu.bars;S.extra=[S.box(.5,3.1,.7,.7,64/90*1.5,'side')];S.label('Read 64 MB','0.7 ms',.5,64/90*1.5+.3,3.1,{prio:7,when:on});
+ }else{
+  S.box(-4.05,0,2.9,8,.25,'board',-.25,info('Motherboard','The same board a CPU sits on. The GPU card plugs into it.'));
+  S.part('Host CPU','sends the work','Prepares data, queues commands, and starts the copy to the card.',-4.2,1.5,1.3,1.3,.3,'mem',{lz:1.7});
+  const r=info('System RAM','Where the numbers start. The GPU cannot compute on them at full speed from here.');
+  [-2.3,-2.8].forEach(z=>{S.box(-4.2,z,2.3,.09,.8,'mem',0,r);S.grid(-4.2,z+.07,2.2,.1,.2,5,1,.45,'ctrl',{fill:.8,info:r})});S.label('System RAM','90 GB/s',-4.2,1.2,-2.8,{info:r});
+  S.pipe(-4.2,-2.2,-4.2,.85,.2);
+  S.box(1.6,0,7.9,7.4,.2,'card',0,info('Graphics card','A second small computer with its own memory and power supply.'));S.box(-2.45,.6,.26,3.6,.4,'ctrl',0,info('PCIe slot','Where the card meets the motherboard.'));
+  const p=info('PCIe link','PCIe 4.0 x16, about 32 GB/s each way. Drawn in proportion: 30 times thinner than the VRAM links together.');
+  S.pipe(-3.55,1.5,-2.4,1.5,.07,.42,p);S.pipe(-2.4,1.5,-2.4,0,.07,.42,p);S.pipe(-2.4,0,.5,0,.07,.42,p);S.label('PCIe link','32 GB/s',-1.1,.6,0,{info:p,prio:5});
+  S.box(2,0,3,2.9,.12,'mem',.2);S.part('GPU chip','128 small blocks','Runs the same small program on thousands of values at once.',2,0,2.3,2.1,.22,'side',{y:.32});
+  const v=info('VRAM','Twelve memory chips soldered around the GPU. Each one alone moves about as much as a whole pair of DDR5 channels.');S.fan=[];
+  const chip=(x,z,ex,ez)=>{S.box(x,z,.64,.64,.2,'ctrl',.2,v);S.pipe(x,z,ex,ez,.18,.21,v);S.fan.push([V(x,.75,z),V(ex,.75,ez),V(2+(ex-2)*.4,.8,ez*.4)])};
+  [.8,1.6,2.4,3.2].forEach(x=>{chip(x,-2.9,x,-1.4);chip(x,2.9,x,1.4)});[-1.2,-.4,.4,1.2].forEach(z=>chip(4.95,z,3.5,z));
+  S.label('VRAM','24 GB, about 300 ns',2,.8,-3.3,{info:v});S.label('12 links','1,000 GB/s together',4.6,.7,2.1,{info:v,prio:4});
+  S.points({ram:[-4.2,1.25,-2.3],ram2:[-4.2,1.25,-1.7],ram3:[-4.2,.45,-1.7],host:[-4.2,.75,1.5],slot1:[-2.4,.75,1.5],slot2:[-2.4,.75,0],die:[2.4,.85,0],vramUp:[2.4,.85,-2.9],vram:[2.4,.6,-2.9],vramIn:[2.4,.75,-1.4]});S.focus=V(2,0,0);
+  const on=()=>legs.gpu.bars;S.extra=[S.box(-4.8,3.3,.7,.7,3,'pipe'),S.box(-3.5,3.3,.7,.7,.096,'side')];
+  S.label('Copy 64 MB','2 ms',-4.8,3.3,3.3,{prio:7,when:on});S.label('Read 64 MB','0.06 ms',-3.3,.4,3.4,{prio:7,when:on});
+ }},
+// Die
+(S)=>{ S.box(0,0,11,8.4,.2,'board',-.2); if(S.s==='cpu'){
+  [-4.15,-1.65,.85,3.35].forEach((x,i)=>[-1,1].forEach(q=>{const main=i===2&&q===1;
+    const c=info('Core control','Branch prediction, decoding and reordering. The largest part of each core.'),a=info('Arithmetic units','The part that actually computes is a small slice of each core.'),m=info('L2 cache','1 MB private to each core, about 3 ns away.');
+    S.box(x,q*3.5,2.2,1,.3,'ctrl',0,c);S.grid(x,q*3.5,2.1,.9,.3,9,4,.2,'ctrl',{rough:.9,info:c});S.box(x,q*2.68,2.2,.5,.38,'side',0,a);S.grid(x,q*2.68,2.1,.45,.38,8,2,.08,'side',{info:a});S.box(x,q*1.95,2.2,.8,.22,'mem',0,m);S.grid(x,q*1.95,2.1,.75,.22,14,5,.06,'mem',{info:m});
+    if(main){S.frame(x,q*2.8,2.38,2.5,.2);S.label('One core of 8','',x,1,3.6,{info:c,prio:5})}
+    if(i===0&&q===1)S.label('L2 cache','1 MB each, 3 ns',x,.5,1.95,{info:m});if(i===1&&q===-1)S.label('Core control','most of each core',x,.8,-3.5,{info:c})}));
+  S.part('L3 cache','32 MB shared, 10 ns','Shared by all eight cores. It answers many requests that would otherwise go to RAM.',-.4,0,9.8,2.2,.24,'mem',{cells:[44,9],lx:-2.4});
+  S.part('Memory controller','to RAM, 90 GB/s','Sends requests to system RAM and receives the answers.',5.15,0,.5,8,.35,'ctrl',{cells:[2,24],rough:1,lz:-2.2,lx:4.8});
+  S.points({core:[.85,.85,2.7],l3:[.85,.85,0],mc:[5.15,.85,0]});S.focus=V(.85,0,2.75);
+ }else{
+  const a=info('Compute block','One of 128. Nvidia calls it a streaming multiprocessor, AMD a compute unit. Each holds 128 arithmetic lanes.');
+  [-1,1].forEach(q=>{const z=q*2.42;S.grid(0,z,9.3,3.3,0,16,4,.15,'mem',{fill:.88,info:a});S.grid(0,z-.06,9.3,3.3,.15,16,4,.18,'side',{fill:.6,info:a});S.grid(0,z+.3,9.3,3.3,.15,16,4,.1,'ctrl',{fill:.14,info:a})});
+  S.part('L2 cache','72 MB shared, 130 ns','Shared by all 128 blocks. It mainly saves VRAM bandwidth.',0,0,9.4,1.2,.24,'mem',{cells:[60,6],lx:-2.6});
+  const m='Twelve channels to VRAM along the chip edges, 1,000 GB/s together.';S.part('Memory controllers','to VRAM, 1,000 GB/s',m,5.12,0,.5,8,.35,'ctrl',{cells:[2,24],rough:1,lz:-2.2,lx:4.7});S.part('Memory controllers','',m,-5.12,0,.5,8,.35,'ctrl',{cells:[2,24],rough:1,label:false});
+  const x=3.5*9.3/16,z=2.42-.4125;S.frame(x,z,.62,.86,.3);S.label('One block of 128','',x,.75,z+.5,{info:a,prio:5});
+  S.points({sm:[x,.8,z],l2:[x,.8,0],mc:[5.12,.8,0]});S.focus=V(x,0,z);
+ }},
+// Core
+(S)=>{ S.box(0,0,11.2,8.4,.2,'board',-.2); if(S.s==='cpu'){
+  S.part('Branch predictor','guesses if-statements','Guesses which way each if-statement will go, so the core can carry on before the answer is known.',-3.8,-3.05,3,1.8,.32,'ctrl',{cells:[10,6],rough:1});
+  S.part('Fetch and decode','','Turns program bytes into simple internal operations.',-.25,-3.05,3.7,1.8,.32,'ctrl',{cells:[12,6],rough:1});
+  S.part('Instruction cache','32 KB','Keeps the program close by.',3.65,-3.05,3.6,1.8,.24,'mem',{cells:[20,10]});
+  S.part('Out-of-order engine','tracks 320 instructions','Finds instructions that can run now, whatever their order in the program. This keeps the core busy while it waits for memory.',-2.35,-.5,5.9,2.7,.45,'ctrl',{cells:[20,9],rough:1,lz:-.9});
+  S.part('Registers','under 1 ns','The only storage the arithmetic units can use directly.',1.5,-.5,1.3,2.7,.28,'mem',{cells:[7,14],lz:-1.3});
+  const a=info('Arithmetic units','Four integer units, plus two that each add 8 decimal numbers at once. About 16 decimal additions per clock tick.');S.box(3.85,-.5,3.1,2.7,.12,'card');S.grid(3.85,-1.35,2.9,.8,.12,4,1,.6,'side',{info:a});S.grid(3.85,.2,2.9,1.2,.12,8,2,.45,'side',{info:a});S.label('Arithmetic units','16 additions per tick',4,1.05,-.9,{info:a});
+  S.part('Load unit','','Sends requests to the caches and tracks the answers.',-3.8,2.5,3,2.5,.32,'ctrl',{cells:[10,8],rough:1,lz:2.8});
+  S.part('L1 data cache','32 KB, 1 ns','The first place every load looks. Finds the value most of the time.',-.45,2.5,3.2,2.5,.24,'mem',{cells:[20,14],lz:2.9});
+  S.part('L2 cache','1 MB, 3 ns','Bigger, a little slower, still private to this core.',3.5,2.5,3.9,2.5,.24,'mem',{cells:[34,22],lz:2.9});
+  S.points({ooo:[-2.35,1,-.5],lsu:[-3.8,1,2.2],l1:[-.45,.85,2.2],l2:[3.5,.85,2.2],reg0:[1.5,.85,2.2],reg:[1.5,.95,-.3],alu:[3.85,1.05,.2]});S.focus=V(3.85,0,.2);
+ }else{
+  const c=info('Scheduler','One per 32 lanes. Picks a group that is ready and issues one instruction for all of it. It is far simpler than the CPU’s out-of-order engine.'),r=info('Register file','Holds values for every waiting group, so the block can switch groups without saving anything first.'),a=info('32 lanes','Each lane adds its own pair of numbers. All 32 follow the same instruction.');
+  [-4.05,-1.35,1.35,4.05].forEach((x,i)=>{S.box(x,-3.55,2.45,.8,.3,'ctrl',0,c);S.grid(x,-3.55,2.3,.7,.3,9,3,.2,'ctrl',{rough:.9,info:c});S.box(x,-2.05,2.45,1.9,.24,'mem',0,r);S.grid(x,-2.05,2.35,1.75,.24,16,12,.07,'mem',{info:r});S.box(x,.35,2.45,2.5,.12,'card',0,a);S.grid(x,.35,2.35,2.4,.12,8,4,.4,'side',{info:a})});
+  S.frame(-1.35,-1.35,2.58,5.95,.02);
+  S.label('Scheduler','one per 32 lanes',-4.05,.8,-3.55,{info:c});S.label('Register file','256 KB in all',1.35,.6,-2.2,{info:r});S.label('32 lanes','one shared instruction',4.05,.9,.5,{info:a});
+  S.part('Load unit','','Merges the 32 addresses of a group into as few memory requests as it can.',0,2.05,10.8,.55,.3,'ctrl',{cells:[36,2],rough:1,lx:2.6});
+  S.part('L1 and shared memory','128 KB, 30 ns','Small for 128 lanes: about 1 KB each. Most data comes from further away.',0,3.3,10.8,1.6,.24,'mem',{cells:[64,9],lx:2.4,lz:3.5});
+  S.points({sched:[-1.35,.95,-3.55],lanes:[-1.35,1,.35],lsu:[-1.35,1,2.05],l1:[-1.35,.95,3.2],out:[5.2,.95,3.2],reg:[-1.35,1,-2.05]});S.focus=V(-1.35,0,.35);
+ }},
+// Execution: x is time, one row per group or instruction stream
+(S)=>{ const C=S.s==='cpu';S.box(0,0,11,8.4,.2,'board',-.2);S.focus=V(2,0,0);
+  const cur=S.box(-5,0,.05,8.2,1,'case');const t0=S.label('0 ns','',-5,.1,4.1,{prio:6}),t1=S.label('','',4.7,.1,4.1,{prio:6});
+  if(C){S.label('Load, wait, add','',-3.2,.75,-3.2,{prio:5});S.label('Other instructions','fill the gaps',-2.6,.75,2.7,{prio:5})}
+  else{S.label('Group 1','32 lanes',-4.4,.75,-3.5,{prio:5});S.label('Group 8','',-2.6,.75,3.5,{prio:5});S.label('Waiting for data','',-.6,.35,-.5,{prio:4})}
+  let bars=[];const geo=UNIT;
+  const bar=(a,b,z,d,h,tok,ax)=>{if(a>=ax)return;const m=new THREE.Mesh(geo,S.m(tok));m.castShadow=m.receiveShadow=true;m.userData.info=tok==='wait'?info('Waiting','This load is on its way. Nothing in this row can use it yet.'):tok==='pipe'?info('Thrown away','The branch went the other way, so this work is discarded.'):tok==='ctrl'?info('Request','The core sends a request for the next numbers.'):info('Working','Arithmetic is running.');S.g.add(m);bars.push({m,a,b:Math.min(b,ax),z,d,h})};
+  S.rebuild=(h,br)=>{bars.forEach(b=>S.g.remove(b.m));bars=[];const T=TOTAL[S.s][h],ax=S.axis=TOTAL.gpu[h]*1.6,c=ax*.02;t1.set(Math.round(ax)+' ns');
+    if(C){for(let r=0;r<3;r++)for(let t=r*ax*.012;t<ax;t+=T+c*2.2){const z=-3.1+r*1.5;bar(t,t+c*.6,z,1,.45,'ctrl',ax);bar(t+c*.6,t+c*.6+T,z,1,.1,'wait',ax);bar(t+c*.6+T,t+c*1.8+T,z,1,.6,'side',ax)}
+      let k=0;for(let t=c*.6;t<ax;t+=c*1.5,k++){const bad=br&&k%7===4;bar(t,t+c*1.2,2.6,1.5,bad?.12:.5,bad?'pipe':'side',ax)}}
+    else for(let r=0;r<8;r++){const z=-3.5+r,s=r*c*1.7,e=s+c+T,w=c*3;bar(s,s+c,z,.8,.45,'ctrl',ax);bar(s+c,e,z,.8,.1,'wait',ax);
+      for(let k=0;k<8;k++){const o=br&&k>3?w:0,zz=z-.35+k*.1;bar(e+o,e+o+w,zz,.07,.6,'side',ax);if(br)bar(e+(k>3?0:w),e+(k>3?w:2*w),zz,.07,.06,'wait',ax)}
+      const n=e+w*(br?2:1);bar(n,n+c,z,.8,.45,'ctrl',ax);bar(n+c,n+c+T,z,.8,.1,'wait',ax)}};
+  S.tick=(p)=>{const now=S.axis*clamp(p/.92),x=t=>-5+t/S.axis*10;cur.position.x=x(now);for(const b of bars){b.m.visible=now>b.a;if(b.m.visible){const e=Math.min(now,b.b);b.m.scale.set(Math.max(.001,(e-b.a)/S.axis*10),b.h,b.d);b.m.position.set((x(b.a)+x(e))/2,b.h/2,b.z)}}};
+  S.rebuild(3,0)},
+// Logic: one-bit full adder
+(S)=>{ S.box(0,0,11.2,8.6,.2,'board',-.2);S.focus=V(1.6,0,-1.2);
+  const shape=k=>{const s=new THREE.Shape();if(k==='AND'){s.moveTo(-.65,-.6);s.lineTo(0,-.6);s.absarc(0,0,.6,-Math.PI/2,Math.PI/2);s.lineTo(-.65,.6)}else{s.moveTo(-.65,-.6);s.quadraticCurveTo(.25,-.6,.65,0);s.quadraticCurveTo(.25,.6,-.65,.6);s.quadraticCurveTo(-.35,0,-.65,-.6)}return new THREE.ExtrudeGeometry(s,{depth:.4,bevelEnabled:false}).rotateX(-Math.PI/2)};
+  const back=(()=>{const s=new THREE.Shape();s.moveTo(-.85,-.6);s.quadraticCurveTo(-.55,0,-.85,.6);s.lineTo(-.76,.6);s.quadraticCurveTo(-.46,0,-.76,-.6);return new THREE.ExtrudeGeometry(s,{depth:.4,bevelEnabled:false}).rotateX(-Math.PI/2)})();
+  const why={XOR:'Gives 1 when its inputs differ.',AND:'Gives 1 only when both inputs are 1.',OR:'Gives 1 when either input is 1.'};
+  const gate=(k,x,z)=>{for(const g of k==='XOR'?[shape(k),back]:[shape(k)]){const m=new THREE.Mesh(g,S.m('side'));m.position.set(x,0,z);m.castShadow=m.receiveShadow=true;m.userData.info=[k+' gate',why[k]];S.g.add(m)}S.label(k,'',x,.6,z,{info:[k+' gate',why[k]],prio:4})};
+  gate('XOR',-2.2,-2.1);gate('XOR',1.6,-1.2);gate('AND',1.6,1.1);gate('AND',1.6,2.9);gate('OR',3.6,2);
+  const wires=[];const wire=(k,at,y,...pts)=>{for(let i=1;i<pts.length;i++){const[a,b]=[pts[i-1],pts[i]];const x=(a[0]+b[0])/2,z=(a[1]+b[1])/2,w=Math.abs(a[0]-b[0]),d=Math.abs(a[1]-b[1]);S.box(x,z,w+.2,d+.2,.05,'case',y);wires.push({m:S.box(x,z,w+.1,d+.1,.1,'pipe',y),k,at})}};
+  wire('A',.06,.22,[-4.9,-3],[-3.9,-3],[-3.9,-2.4],[-2.75,-2.4]);wire('B',.06,.22,[-4.9,-1.4],[-3.4,-1.4],[-3.4,-1.8],[-2.75,-1.8]);wire('C',.06,.22,[-4.9,.6],[-1,.6],[-1,-.9],[1.05,-.9]);wire('C',.06,.22,[-1,.6],[-1,1.4],[1.05,1.4]);
+  wire('A',.06,.02,[-3.9,-2.4],[-3.9,2.6],[1.05,2.6]);wire('B',.06,.22,[-3.4,-1.4],[-3.4,.3]);wire('B',.06,.02,[-3.4,.3],[-3.4,2.3]);wire('B',.06,.22,[-3.4,2.3],[-3.4,3.2],[1.05,3.2]);
+  wire('X',.3,.22,[-1.55,-2.1],[-.3,-2.1],[-.3,-1.5],[1.05,-1.5]);wire('X',.3,.02,[-.3,-1.5],[-.3,.8],[1.05,.8]);wire('G',.3,.22,[2.2,2.9],[2.7,2.9],[2.7,2.3],[3.05,2.3]);
+  wire('S',.55,.22,[2.25,-1.2],[4.9,-1.2]);wire('H',.55,.22,[2.2,1.1],[2.7,1.1],[2.7,1.7],[3.05,1.7]);wire('O',.78,.22,[4.25,2],[5,2]);
+  const io=[['A',-5,-3,0],['B',-5,-1.4,1],['Carry in',-4.9,.6,2]].map(([n,x,z,i])=>{const c=()=>{S2.bits[i]^=1};const b=S.box(x,z,.5,.5,.5,'ctrl');b.userData.click=c;return S.label(n,'',x,.8,z,{click:c,prio:6})});
+  const sum=S.label('Sum','',4.9,.6,-1.2,{prio:6}),out=S.label('Carry out','',5,.6,2,{prio:6});S.box(5,-1.2,.5,.5,.5,'ctrl');S.box(5.1,2,.5,.5,.5,'ctrl');
+  const n=S.s==='cpu'?16:128;S.grid(-3+n*.03125,3.9,n*.0625,.4,0,n/2,2,.25,'side');S.label(n+' additions per clock tick',S.s==='cpu'?'in one core':'in one block',-1.6,.35,3.75,{prio:5});
+  S.tick=p=>{const r=add(...S2.bits);for(const w of wires)w.m.material=S.m(p>=w.at&&r[w.k]?'data':'pipe');io.forEach((l,i)=>l.set(['A','B','Carry in'][i]+' = '+S2.bits[i]));sum.set('Sum = '+(p>=.65?r.S:'?'));out.set('Carry out = '+(p>=.88?r.O:'?'))}},
+// Transistor
+(S)=>{ S.box(0,0,10.4,7.6,.5,'board',-.5,info('Silicon','The wafer everything is built on.'));S.box(0,0,10.4,7.6,.3,'card',0,info('Oxide','Insulator that keeps neighbouring fins apart.'));
+  const f=info('Fin','A ridge of silicon a few nanometres wide. Current flows along it.'),src=info('Source','Where charge enters.'),dr=info('Drain','Where charge leaves.'),gt=info('Gate','Wraps three sides of each fin. Voltage here opens or closes the path.');
+  for(const z of[-2.2,0,2.2]){S.box(0,z,9.4,.45,1.3,'mem',.3,f);S.box(-3.7,z,1.9,1.15,1.5,'side',.3,src);S.box(3.7,z,1.9,1.15,1.5,'side',.3,dr)}
+  const g=S.box(0,0,1.7,6.6,2.1,'ctrl',.3,gt);for(const x of[-1,1])S.box(x,0,.26,6.6,1.9,'pipe',.3,info('Spacer','Insulation between the gate and the rest.'));
+  const post=new THREE.Mesh(ROD,S.m('mem'));post.scale.set(.3,.7,.3);post.position.set(0,2.75,-2.2);post.castShadow=true;S.g.add(post);
+  S.label('Source','charge enters',-3.9,2.3,2.2,{info:src});S.label('Drain','charge leaves',3.9,2.3,2.2,{info:dr});S.label('Fin','a few nm wide',2,2,0,{info:f});
+  const st=S.label('','',0,3.5,-2.2,{info:gt,prio:7});const n=36,e=S.inst(BALL,n,'data');e.count=n;let phase=0,flow=0;
+  S.tick=(p,dt)=>{const per=S.s==='cpu'?1.6:3.2;if(S2.play)phase+=dt/per;const on=p>=1||phase%1<.5;if(on&&S2.play)flow+=dt*.45;g.material=S.m(on?'data':'ctrl');st.set(on?'Gate on = 1':'Gate off = 0',S.s==='cpu'?'about 5 GHz':'about 2.5 GHz');
+    for(let k=0;k<n;k++){const u=(k/n*3+flow+(k%3)*.11)%1,x=on?-4.5+u*9:-4.5+(k/n)*1.6,z=[-2.2,0,2.2][k%3]+((k*7)%5-2)*.07,y=Math.abs(x)>2.75?1.93:1.73;M.compose(P.set(x,y,z),Q0,K.setScalar(.13));e.setMatrixAt(k,M)}e.instanceMatrix.needsUpdate=true};S.focus=V(0,0,0)}
+];
+const S2=S; // page state; inside BUILD, S is the side being built
+const roots={},sides=[];
+for(const s of SIDES){roots[s]=new THREE.Group();scene.add(roots[s]);
+  sides.push(...BUILD.map((f,l)=>{const d=new Side(l,s);f(d);roots[s].add(d.g);d.label(s.toUpperCase(),'',-5,.2,4.6,{prio:8,cls:'sign '+s});return d}))}
+const at=(l,s)=>sides[l+(s==='gpu'?6:0)];
+
+/* routes */
+function measure(pts){const d=[0];for(let i=1;i<pts.length;i++)d.push(d[i-1]+pts[i].distanceTo(pts[i-1]));return d}
+function along(pts,d,x,out){let i=1;while(i<pts.length-1&&d[i]<x)i++;if(pts.length<2)return out.copy(pts[0]);return out.lerpVectors(pts[i-1],pts[i],clamp((x-d[i-1])/(d[i]-d[i-1]||1)))}
+const H=V(0,0,0),D=V(0,0,0);
+function travel(d,l,p){
+  const show=l.route&&!l.idle,paths=!show?[]:l.fan?(S.i===9?d.fan.map(f=>[...f].reverse()):d.fan):[l.route.map(k=>d.at[k])];
+  let np=0,nr=0;const q=smooth(p/.9),put=[];
+  for(const pts of paths){const m=measure(pts),L=m.at(-1),n=l.n||1,gap=.95,head=q*(L+(n-1)*gap);
+    for(let k=0;k<n;k++){const x=head-k*gap;if(x<0&&k)continue;if(x>L+gap*.5&&n>1)continue;along(pts,m,clamp(x,0,L),H);put.push(H.clone())}
+    for(let i=1;i<pts.length;i++){const a=m[i-1],b=Math.min(m[i],head);if(b<=a+.001)continue;along(pts,m,b,D);const s=pts[i-1];Q.setFromUnitVectors(XAX,K.copy(D).sub(s).normalize());M.compose(P.copy(s).add(D).multiplyScalar(.5),Q,K.set(b-a+.07,.06,.07));d.route.setMatrixAt(nr,M);P.y-=.03;M.compose(P,Q,K.set(b-a+.15,.04,.15));d.edging.setMatrixAt(nr++,M)}}
+  let nt=0;const tray=(h,w,dd,y)=>{M.compose(P.set(h.x,h.y-y,h.z),Q0,K.set(w,.05,dd));d.tray.setMatrixAt(nt++,M)};
+  if(show&&!l.req){const nz=4,nx=d.cubes/4,c=l.fan?.1:.14,one=d.s==='cpu'&&S.i===5;
+    for(const h of put.slice(0,12)){tray(h,nx*c+.1,nz*c+.1,c*.4+.02);for(let a=0;a<nx;a++)for(let b=0;b<nz;b++){const hot=one&&a===1&&b===1;M.compose(P.set(h.x+(a-(nx-1)/2)*c,h.y+(hot?.12:0),h.z+(b-(nz-1)/2)*c),Q0,K.set(c*.8,hot?c*3:c*.8,c*.8));d.packet.setMatrixAt(np++,M)}}}
+  d.req.visible=!!(show&&l.req);if(d.req.visible){d.req.position.copy(put[0]);d.req.scale.setScalar(.17);tray(put[0],.46,.46,.15)}
+  d.packet.count=np;d.tray.count=nt;d.route.count=d.edging.count=nr;for(const m of[d.packet,d.tray,d.route,d.edging])m.instanceMatrix.needsUpdate=true;
+  if(show){const h=l.fan?V(...[d.at.vram,d.at.die][0].toArray()).lerp(d.at.die,S.i===9?1-q:q):put[0];d.tag.pos.copy(h);d.tag.pos.y+=.25;d.tag.set(l.tag)}
+  d.tagOn=show;
+}
+
+/* pointing at parts */
+const ray=new THREE.Raycaster(),mouse=new THREE.Vector2(),cv=renderer.domElement;let hoverAt=null,down=null;
+function pick(e){const R=stage.getBoundingClientRect();mouse.set((e.clientX-R.left)/R.width*2-1,1-(e.clientY-R.top)/R.height*2);ray.setFromCamera(mouse,camera);const L=Math.round(z);
+  const hits=ray.intersectObjects(SIDES.filter(s=>roots[s].visible).map(s=>at(L,s).g),true).filter(h=>h.object.visible);return hits[0]?.object.userData}
+const spot=e=>({left:e.clientX,right:e.clientX,top:e.clientY,bottom:e.clientY});
+cv.addEventListener('pointermove',e=>{if(e.pointerType==='mouse'&&!e.buttons)hoverAt=e});
+cv.addEventListener('pointerleave',()=>{hoverAt=null;tip.hidden=true});
+cv.addEventListener('pointerdown',e=>{down=[e.clientX,e.clientY]});
+cv.addEventListener('pointerup',e=>{if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>6)return;const u=pick(e);if(u?.click)u.click();else showTip(u?.info,spot(e))});
+// The wheel zooms, unless the page itself has to scroll; then it takes a pinch or Ctrl.
+cv.addEventListener('wheel',e=>{const root=document.documentElement;if(!e.ctrlKey&&root.scrollHeight>innerHeight+2)return;
+  e.preventDefault();const R=stage.getBoundingClientRect();engine.zoom(Math.exp(-e.deltaY*(e.ctrlKey?.01:.002)),e.clientX-R.left,e.clientY-R.top)},{passive:false});
+
+/* camera: pull back until the visible sides fit between the top labels and the key, from any angle */
+const dir=V(0,.86,.8).normalize();camera.position.copy(dir).multiplyScalar(40);
+const pos={cpu:V(0,0,0),gpu:V(0,0,0)},corner=V(0,0,0);let HEAD=64,FOOT=48,W=0,Ht=0,fresh=true;
+const now={dist:40,sx:0,sy:0,zm:1,px:0,py:0},goal={...now};
+function fit(){const solo=S.view!=='both',tall=W/Ht<1.15,big=STOPS[S.i][1]===5,hw=(solo||tall?0:6.2)+(big?5.3:5.7),hd=(solo||!tall?0:4.95)+(big?3.9:4.5),top=big?2.9:.8;
+  for(const s of SIDES){const k=s==='cpu'?-1:1;pos[s].set(solo||tall?0:k*6.2,0,solo||!tall?0:k*4.95);roots[s].visible=!solo||S.view===s}
+  dir.copy(camera.position).sub(controls.target).normalize();camera.clearViewOffset();
+  let lo=8,hi=160;const box=d=>{camera.position.copy(dir).multiplyScalar(d);camera.lookAt(0,0,0);camera.updateMatrixWorld();const b=[9,9,-9,-9];
+    for(const x of[-hw,hw])for(const q of[-hd,hd])for(const y of[-.3,top]){corner.set(x,y,q).project(camera);b[0]=Math.min(b[0],corner.x);b[1]=Math.min(b[1],corner.y);b[2]=Math.max(b[2],corner.x);b[3]=Math.max(b[3],corner.y)}return b};
+  for(let n=0;n<16;n++){const d=(lo+hi)/2,b=box(d);b[2]-b[0]<2*(1-32/W)&&b[3]-b[1]<2*(1-(HEAD+FOOT)/Ht)?hi=d:lo=d}
+  const b=box(hi);goal.dist=hi;goal.sx=-(b[0]+b[2])/4*W;goal.sy=(HEAD-FOOT)/2+(b[1]+b[3])/4*Ht}
+function size(){W=stage.clientWidth;Ht=stage.clientHeight;HEAD=W<600?34:64;renderer.setSize(W,Ht,false);camera.aspect=W/Ht;camera.updateProjectionMatrix();fresh=true}
+const ro=new ResizeObserver(size);ro.observe(stage);size();
+function zoomBy(f,x=W/2,y=Ht/2){const k=f?clamp(goal.zm*f,1,4):1;goal.px=clamp((x+goal.px)*k/goal.zm-x,0,W*(k-1));goal.py=clamp((y+goal.py)*k/goal.zm-y,0,Ht*(k-1));goal.zm=k;
+  $('#zout').disabled=k<=1;$('#zin').disabled=k>=4;tip.hidden=true}
+
+/* level dive */
+let z=0,from=0,to=0,u=1;
+engine={zoom:zoomBy,level(l){if(l===to)return;zoomBy(0);from=z;to=l;u=0},rebuild(){for(const s of SIDES)at(3,s).rebuild(S.h,S.br)}};
+engine.rebuild();engine.level(STOPS[S.i][1]);
+const ZOOM=7;
+function dive(){for(const s of SIDES)for(let l=0;l<6;l++){const d=at(l,s),k=z-l;d.g.visible=Math.abs(k)<.999;if(!d.g.visible)continue;
+    const sc=Math.pow(ZOOM,k);d.g.scale.setScalar(sc);
+    if(k>=0)d.g.position.copy(d.focus).multiplyScalar(-(sc-1)*ZOOM/(ZOOM-1));
+    else{const f=at(l-1,s).focus,ps=Math.pow(ZOOM,k+1);d.g.position.copy(f).multiplyScalar(ps-(ps-1)*ZOOM/(ZOOM-1))}
+    d.op=k>=0?1-smooth((k-.25)/.55):smooth((k+.85)/.6)}
+  mats.forEach(m=>{m.opacity=at(m.userData.l,m.userData.s).op??1})}
+
+const VP=V(0,0,0),STEM=12,overlays=[$('#key'),$('#zoom'),$('#work')];
+function placeLabels(){const L=Math.round(z),still=Math.abs(z-L)<.04,list=[];
+  for(const d of sides)for(const b of d.labels){const on=still&&d.l===L&&roots[d.s].visible&&(b!==d.tag||d.tagOn)&&(!b.when||b.when());if(on)list.push([b,d]);else if(b.vis){b.el.style.visibility='hidden';b.vis=false}}
+  list.sort((a,b)=>b[0].prio-a[0].prio);
+  const used=overlays.filter(o=>!o.hidden).map(o=>[o.offsetLeft,o.offsetTop,o.offsetLeft+o.offsetWidth,o.offsetTop+o.offsetHeight]);
+  for(const [b,d] of list){if(!b.w){b.w=b.el.offsetWidth;b.h=b.el.offsetHeight}
+    VP.copy(b.pos);d.g.localToWorld(VP);VP.project(camera);const X=(VP.x+1)/2*W,Y=(1-VP.y)/2*Ht;
+    const x=clamp(X-b.w/2,4,W-b.w-4),y=clamp(Y-b.h-(b.prio===8?0:STEM),4,Ht-b.h-4),r=[x,y,x+b.w,y+b.h];
+    const off=X<0||X>W||Y<0||Y>Ht+b.h,hit=off||b.prio<9&&used.some(q=>r[0]<q[2]+3&&r[2]>q[0]-3&&r[1]<q[3]+3&&r[3]>q[1]-3);
+    if(hit){if(b.vis!==false){b.el.style.visibility='hidden';b.vis=false}continue}
+    used.push(r);b.el.style.transform=`translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`;if(!b.vis){b.el.style.visibility='visible';b.vis=true}}}
+
+let last=performance.now();
+function frame(t){const dt=Math.min(.05,(t-last)/1000);last=t;
+  if(u<1){u=calm.matches?1:Math.min(1,u+dt/(.75+.45*Math.abs(to-from)));z=from+(to-from)*smooth(u)}
+  else if(S.play){S.p+=dt/STOPS[S.i][2];if(S.p>=1){S.p=1;S.play=false;paint()}}
+  meters();
+  controls.update();fit();const snap=fresh||calm.matches,ease=r=>snap?1:Math.min(1,dt*r);fresh=false;
+  for(const k in now)now[k]+=(goal[k]-now[k])*ease(k.length===4||k[0]==='s'?5:12);
+  for(const s of SIDES)roots[s].position.lerp(pos[s],ease(5));
+  camera.position.copy(dir).multiplyScalar(now.dist);camera.lookAt(0,0,0);camera.updateMatrixWorld();
+  camera.setViewOffset(W*now.zm,Ht*now.zm,now.px-now.sx*now.zm,now.py-now.sy*now.zm,W,Ht);
+  dive();const L=STOPS[S.i][1];
+  for(const s of SIDES){for(let l=0;l<6;l++){const d=at(l,s);if(d.g.visible){travel(d,l===L?legs[s]:{},S.p);d.tick?.(l===L?S.p:1,dt)}}
+    at(0,s).extra.forEach(m=>m.visible=!!legs[s].bars)}
+  sun.shadow.intensity=1-clamp(Math.abs(z-Math.round(z))*6);
+  if(hoverAt&&u>=1){const h=pick(hoverAt);cv.style.cursor=h?.info||h?.click?'pointer':'';showTip(h?.info,spot(hoverAt));hoverAt=null}
+  placeLabels();renderer.render(scene,camera)}
+document.fonts?.ready.then(()=>sides.forEach(d=>d.labels.forEach(b=>b.w=0)));
+renderer.setAnimationLoop(frame);
+$('#msg').hidden=true;
+}catch(err){console.error(err);engine=null;S.play=false;S.p=1;paint();for(const q of['#key','#zoom','#pp'])$(q).hidden=true;$('#key').style.display=$('#zoom').style.display='none';
+$('#msg').textContent='The 3D model could not start. It needs WebGL, and an internet connection to load three.js. Check both, then reload. Back, Next and the captions below still work.'}
+</script>
+</body>
+</html>

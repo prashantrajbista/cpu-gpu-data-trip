@@ -1,0 +1,35 @@
+{
+  "name": "cpu-gpu-data-trip",
+  "version": "1.0.0",
+  "description": "Interactive 3D explainer: how data travels through a CPU and a GPU, from whole system down to one transistor.",
+  "keywords": [
+    "cpu",
+    "gpu",
+    "threejs",
+    "visualization",
+    "computer-architecture"
+  ],
+  "type": "module",
+  "bin": {
+    "cpu-gpu-data-trip": "cli.js"
+  },
+  "files": [
+    "index.html",
+    "cli.js"
+  ],
+  "scripts": {
+    "start": "node cli.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20.6"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  },
+  "homepage": "https://prashantrajbista.github.io/cpu-gpu-data-trip/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/prashantrajbista/cpu-gpu-data-trip.git"
+  }
+}
